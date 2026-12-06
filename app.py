@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from pypdf import PdfReader, PdfWriter
 from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDrag, QIcon, QKeySequence, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QInputDialog, QLabel,
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedLayout, QToolBar, QVBoxLayout, QWidget,
 )
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 AUTHOR = "Juan Luis Palmés Martín"
 THUMBNAIL = QSize(150, 182)
 ICON_PATH = Path(__file__).with_name("assets") / "icon.png"
@@ -111,19 +111,23 @@ class PageGrid(QListWidget):
         super().__init__()
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setResizeMode(QListView.ResizeMode.Adjust)
-        self.setMovement(QListView.Movement.Snap)
+        self.setMovement(QListView.Movement.Static)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(True)
         self.setUniformItemSizes(True)
         self.setGridSize(QSize(184, 224))
         self.setIconSize(THUMBNAIL)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.setDropIndicatorShown(False)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setAccessibleName("Páginas del documento")
         self.separator = None
         self.drag_separator = None
+        self.press_point = None
+        self.drag_point = None
+        self.scroll_timer = QTimer(self)
+        self.scroll_timer.setInterval(35)
+        self.scroll_timer.timeout.connect(self.scroll_drag)
 
     def item_rect(self, index):
         return self.visualItemRect(self.item(index))
@@ -180,9 +184,78 @@ class PageGrid(QListWidget):
                 self.set_separator(self.gap_at(point))
                 event.accept()
                 return
+            self.press_point = point
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event):
+        if self.drag_point is not None and self.press_point is None:
+            event.accept()
+            return
+        if self.press_point is None or not event.buttons() & Qt.MouseButton.LeftButton:
+            super().mouseMoveEvent(event)
+            return
+        point = event.position().toPoint()
+        if (self.drag_point is not None
+                or (point - self.press_point).manhattanLength() >= QApplication.startDragDistance()):
+            self.drag_point = point
+            self.update_drag_separator()
+            if not self.scroll_timer.isActive():
+                self.scroll_timer.start()
+        event.accept()
+
+    def update_drag_separator(self):
+        self.drag_separator = (
+            self.gap_at(self.drag_point)
+            if self.count() and self.viewport().rect().contains(self.drag_point) else None
+        )
+        self.viewport().update()
+
+    def scroll_drag(self):
+        if self.drag_separator is None:
+            return
+        edge = 24
+        y = self.drag_point.y()
+        bar = self.verticalScrollBar()
+        if y < edge:
+            bar.setValue(bar.value() - edge)
+        elif y >= self.viewport().height() - edge:
+            bar.setValue(bar.value() + edge)
+        else:
+            return
+        self.update_drag_separator()
+
+    def finish_page_drag(self):
+        self.press_point = None
+        self.drag_point = None
+        self.drag_separator = None
+        self.scroll_timer.stop()
+        self.viewport().update()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        active = self.drag_point is not None
+        point = event.position().toPoint()
+        destination = (self.gap_at(point)[0] if active and self.press_point is not None
+                       and self.viewport().rect().contains(point) else None)
+        if active:
+            self.setState(QAbstractItemView.State.NoState)
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+        self.finish_page_drag()
+        if destination is not None:
+            self.move_requested.emit(destination)
+
     def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self.drag_point is not None:
+            self.press_point = None
+            self.drag_separator = None
+            self.scroll_timer.stop()
+            self.viewport().update()
+            event.accept()
+            return
         if event.key() in self.arrows and event.modifiers() == Qt.KeyboardModifier.NoModifier:
             self.arrow_requested.emit(self.arrows[event.key()])
             event.accept()
@@ -193,50 +266,18 @@ class PageGrid(QListWidget):
             return
         super().keyPressEvent(event)
 
-    def startDrag(self, supported_actions):
-        items = self.selectedItems()
-        if not items:
-            return
-        drag = QDrag(self)
-        drag.setMimeData(self.mimeData(items))
-        drag.setPixmap(items[0].icon().pixmap(QSize(72, 90)))
-        try:
-            drag.exec(Qt.DropAction.MoveAction)
-        finally:
-            self.drag_separator = None
-            self.viewport().update()
-
     def dragMoveEvent(self, event):
-        if event.source() is not self:
-            self.window().dragMoveEvent(event)
-            return
-        event.acceptProposedAction()
-        super().dragMoveEvent(event)
-        event.acceptProposedAction()
-        self.drag_separator = self.gap_at(event.position().toPoint())
-        self.viewport().update()
+        self.window().dragMoveEvent(event)
 
     def dragLeaveEvent(self, event):
-        self.drag_separator = None
-        self.viewport().update()
         self.window().set_file_hover(False)
         super().dragLeaveEvent(event)
 
     def dragEnterEvent(self, event):
-        if event.source() is self:
-            super().dragEnterEvent(event)
-        else:
-            self.window().dragEnterEvent(event)
+        self.window().dragEnterEvent(event)
 
     def dropEvent(self, event):
-        if event.source() is not self:
-            self.window().dropEvent(event)
-            return
-        destination, _ = self.gap_at(event.position().toPoint())
-        self.drag_separator = None
-        self.viewport().update()
-        event.acceptProposedAction()
-        self.move_requested.emit(destination)
+        self.window().dropEvent(event)
 
 
 class Window(QMainWindow):
