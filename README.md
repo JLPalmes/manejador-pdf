@@ -11,4 +11,4 @@ La exportación conserva el contenido de página, incluido el texto seleccionabl
 
 ## Instaladores
 
-Cada compilación de la pestaña **Actions** empaqueta un instalador Windows x64 `.exe` y discos `.dmg` para Apple Silicon e Intel. Los instaladores se generan sin certificados de distribución y macOS puede requerir autorización en Gatekeeper.
+Cada compilación de la pestaña **Actions** empaqueta un instalador Windows x64 `.exe` y un disco `.dmg` para Mac con Apple Silicon. Los instaladores se generan sin certificados de distribución y macOS puede requerir autorización en Gatekeeper.
