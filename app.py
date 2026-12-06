@@ -14,12 +14,21 @@ from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QInputDialog, QLabel,
     QListView, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QToolBar, QVBoxLayout, QWidget,
+    QPushButton, QStackedLayout, QToolBar, QVBoxLayout, QWidget,
 )
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 AUTHOR = "Juan Luis Palmés Martín"
 THUMBNAIL = QSize(150, 182)
+ICON_PATH = Path(__file__).with_name("assets") / "icon.png"
+
+
+def dropped_pdf(mime_data):
+    urls = mime_data.urls()
+    if len(urls) != 1 or not urls[0].isLocalFile():
+        return None
+    path = Path(urls[0].toLocalFile())
+    return path if path.suffix.casefold() == ".pdf" and path.is_file() else None
 
 
 class Source:
@@ -199,7 +208,7 @@ class PageGrid(QListWidget):
 
     def dragMoveEvent(self, event):
         if event.source() is not self:
-            event.ignore()
+            self.window().dragMoveEvent(event)
             return
         event.acceptProposedAction()
         super().dragMoveEvent(event)
@@ -210,11 +219,18 @@ class PageGrid(QListWidget):
     def dragLeaveEvent(self, event):
         self.drag_separator = None
         self.viewport().update()
+        self.window().set_file_hover(False)
         super().dragLeaveEvent(event)
+
+    def dragEnterEvent(self, event):
+        if event.source() is self:
+            super().dragEnterEvent(event)
+        else:
+            self.window().dragEnterEvent(event)
 
     def dropEvent(self, event):
         if event.source() is not self:
-            event.ignore()
+            self.window().dropEvent(event)
             return
         destination, _ = self.gap_at(event.position().toPoint())
         self.drag_separator = None
@@ -237,6 +253,7 @@ class Window(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.render_next)
         self.placeholder = QIcon(self.blank_thumbnail())
+        self.setAcceptDrops(True)
         self.resize(1100, 750)
         self.setMinimumSize(740, 450)
         toolbar = QToolBar("Edición", self)
@@ -261,7 +278,7 @@ class Window(QMainWindow):
         self.save = action(file_menu, "Guardar PDF…", self.save_pdf, QKeySequence.StandardKey.Save)
         action(file_menu, "Cerrar ventana", self.close, QKeySequence.StandardKey.Close, False)
         toolbar.addSeparator()
-        self.move = action(edit_menu, "Mover a…", self.move_dialog)
+        self.move = action(edit_menu, "Mover a…", self.move_dialog, show=False)
         self.arrow_actions = []
         for label, direction, tooltip in (
             ("←", -1, "Mover a la izquierda"),
@@ -277,6 +294,7 @@ class Window(QMainWindow):
         self.right = action(edit_menu, "Girar ↷", lambda: self.rotate(90))
         self.left.setToolTip("Girar 90° a la izquierda")
         self.right.setToolTip("Girar 90° a la derecha")
+        toolbar.addSeparator()
         self.delete = action(edit_menu, "Eliminar", self.delete_selected, QKeySequence("Delete"))
         toolbar.addSeparator()
         self.undo = action(edit_menu, "Deshacer", self.undo_edit, QKeySequence.StandardKey.Undo)
@@ -285,12 +303,44 @@ class Window(QMainWindow):
             edit_menu, "Seleccionar todo", self.grid.selectAll, QKeySequence.StandardKey.SelectAll, False
         )
         action(help_menu, "Acerca de", self.about, show=False)
-        self.empty = QLabel("Abre un PDF para ver y organizar sus páginas.")
-        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         body = QWidget()
-        layout = QVBoxLayout(body)
-        layout.addWidget(self.empty, 1)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(12, 12, 12, 12)
+        self.welcome = QWidget()
+        welcome_layout = QVBoxLayout(self.welcome)
+        welcome_layout.setSpacing(12)
+        welcome_layout.addStretch()
+        icon = QLabel()
+        icon.setPixmap(QIcon(str(ICON_PATH)).pixmap(76, 76))
+        welcome_layout.addWidget(icon, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.empty = QLabel()
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        heading = self.empty.font()
+        heading.setPointSize(heading.pointSize() + 6)
+        heading.setBold(True)
+        self.empty.setFont(heading)
+        welcome_layout.addWidget(self.empty)
+        self.empty_button = QPushButton("Abrir PDF…")
+        self.empty_button.clicked.connect(self.open_pdf)
+        welcome_layout.addWidget(self.empty_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+        welcome_layout.addStretch()
+        layout.addWidget(self.welcome, 1)
         layout.addWidget(self.grid, 1)
+        stack = QStackedLayout(body)
+        stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
+        stack.addWidget(content)
+        self.drop_hint = QLabel("Suelta para abrir el PDF")
+        self.drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.drop_hint.setFont(heading)
+        self.drop_hint.setStyleSheet(
+            "QLabel { background: palette(base); color: palette(text);"
+            "border: 3px dashed #0078d4; border-radius: 12px; margin: 16px; }"
+        )
+        stack.addWidget(self.drop_hint)
+        stack.setCurrentWidget(self.drop_hint)
+        self.drop_hint.hide()
         self.setCentralWidget(body)
         self.grid.itemSelectionChanged.connect(self.update_actions)
         self.grid.move_requested.connect(self.move_pages)
@@ -304,6 +354,37 @@ class Window(QMainWindow):
         pixmap = QPixmap(116, 154)
         pixmap.fill(Qt.GlobalColor.white)
         return pixmap
+
+    def set_file_hover(self, visible):
+        self.drop_hint.setVisible(visible)
+
+    def dragEnterEvent(self, event):
+        self.dragMoveEvent(event)
+
+    def dragMoveEvent(self, event):
+        accepted = dropped_pdf(event.mimeData()) is not None
+        self.set_file_hover(accepted)
+        if accepted:
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self.set_file_hover(False)
+        event.accept()
+
+    def dropEvent(self, event):
+        self.set_file_hover(False)
+        path = dropped_pdf(event.mimeData())
+        if path is None:
+            event.ignore()
+            return
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        source = self.read_source(path)
+        if source is not None and self.ask_to_discard():
+            self.show_source(source)
 
     def selected(self):
         return sorted(self.grid.row(item) for item in self.grid.selectedItems())
@@ -366,11 +447,11 @@ class Window(QMainWindow):
         finally:
             self.grid.blockSignals(False)
         self.empty.setText(
-            "Inserta un PDF para volver a añadir páginas." if self.original
-            else "Abre un PDF para ver y organizar sus páginas."
+            "El documento se ha quedado sin páginas" if self.original
+            else "Arrastra un PDF aquí"
         )
         self.grid.setVisible(bool(self.pages))
-        self.empty.setVisible(not self.pages)
+        self.welcome.setVisible(not self.pages)
         if self.pending:
             self.timer.start(0)
         self.update_actions()
@@ -415,25 +496,28 @@ class Window(QMainWindow):
 
     def load_source(self, title):
         name, _ = QFileDialog.getOpenFileName(self, title, "", "Archivos PDF (*.pdf)")
-        if not name:
-            return None
+        return self.read_source(name) if name else None
+
+    def read_source(self, path):
         try:
-            return Source(name)
+            return Source(path)
         except Exception as error:
             QMessageBox.warning(self, "No se pudo abrir el PDF", str(error))
             return None
 
     def open_pdf(self):
-        if not self.ask_to_discard():
-            return
         source = self.load_source("Abrir PDF")
-        if source is not None:
-            self.original = source.path
-            self.pages = self.saved = source.pages()
-            self.last_saved_path = None
-            self.history.clear()
-            self.redo_history.clear()
-            self.refresh()
+        if source is not None and self.ask_to_discard():
+            self.show_source(source)
+
+    def show_source(self, source):
+        self.original = source.path
+        self.pages = self.saved = source.pages()
+        self.last_saved_path = None
+        self.history.clear()
+        self.redo_history.clear()
+        self.refresh()
+        self.grid.setFocus()
 
     def position(self, title, label, default, maximum):
         value, accepted = QInputDialog.getInt(self, title, label, default, 1, maximum)
@@ -561,7 +645,7 @@ if __name__ == "__main__":
     application = QApplication(sys.argv)
     application.setApplicationName("Manejador de PDF")
     application.setApplicationVersion(VERSION)
-    application.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "icon.png")))
+    application.setWindowIcon(QIcon(str(ICON_PATH)))
     window = Window()
     window.show()
     sys.exit(application.exec())
