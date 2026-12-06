@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from pypdf import PdfReader, PdfWriter
-from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 from PySide6.QtWidgets import (
@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedLayout, QToolBar, QVBoxLayout, QWidget,
 )
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 AUTHOR = "Juan Luis Palmés Martín"
 THUMBNAIL = QSize(150, 182)
 ICON_PATH = Path(__file__).with_name("assets") / "icon.png"
+WINDOWS_APP_ID = "JLPalmes.ManejadorPDF"
 
 
 def dropped_pdf(mime_data):
@@ -289,6 +290,7 @@ class Window(QMainWindow):
         self.redo_history = []
         self.original = None
         self.last_saved_path = None
+        self.settings = QSettings("JLPalmes", "ManejadorPDF")
         self.grid = PageGrid()
         self.pending = deque()
         self.timer = QTimer(self)
@@ -536,8 +538,21 @@ class Window(QMainWindow):
         )
 
     def load_source(self, title):
-        name, _ = QFileDialog.getOpenFileName(self, title, "", "Archivos PDF (*.pdf)")
+        name, _ = QFileDialog.getOpenFileName(
+            self, title, str(self.last_folder()), "Archivos PDF (*.pdf)"
+        )
         return self.read_source(name) if name else None
+
+    def last_folder(self):
+        stored = self.settings.value("lastFolder", "", type=str)
+        if stored and Path(stored).is_dir():
+            return Path(stored)
+        documents = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+        return documents if documents.is_absolute() and documents.is_dir() else Path.home()
+
+    def remember_folder(self, path):
+        self.settings.setValue("lastFolder", str(path.parent))
+        self.settings.sync()
 
     def read_source(self, path):
         try:
@@ -553,6 +568,7 @@ class Window(QMainWindow):
 
     def show_source(self, source):
         self.original = source.path
+        self.remember_folder(source.path)
         self.pages = self.saved = source.pages()
         self.last_saved_path = None
         self.history.clear()
@@ -581,6 +597,7 @@ class Window(QMainWindow):
             new_pages = source.pages()
             self.edit(self.pages[:index] + new_pages + self.pages[index:],
                       range(index, index + len(new_pages)))
+            self.remember_folder(source.path)
 
     def edit(self, pages, selection=()):
         if pages == self.pages:
@@ -645,7 +662,8 @@ class Window(QMainWindow):
                   range(index, index + len(moved)))
 
     def save_pdf(self):
-        suggested = self.last_saved_path or self.original.with_name(f"{self.original.stem} - editado.pdf")
+        filename = self.last_saved_path.name if self.last_saved_path else f"{self.original.stem} - editado.pdf"
+        suggested = self.last_folder() / filename
         destination, _ = QFileDialog.getSaveFileName(
             self, "Guardar PDF editado", str(suggested), "Archivos PDF (*.pdf)"
         )
@@ -668,6 +686,7 @@ class Window(QMainWindow):
             return False
         self.saved = self.pages
         self.last_saved_path = path
+        self.remember_folder(path)
         self.update_actions()
         self.statusBar().showMessage(f"PDF guardado en {path}", 8000)
         return True
@@ -683,6 +702,10 @@ class Window(QMainWindow):
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        from ctypes import windll
+
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID(WINDOWS_APP_ID)
     application = QApplication(sys.argv)
     application.setApplicationName("Manejador de PDF")
     application.setApplicationVersion(VERSION)

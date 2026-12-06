@@ -20,10 +20,11 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Files]
 Source: "..\dist\Manejador de PDF\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\assets\icon.ico"; DestDir: "{app}"; DestName: "Manejador de PDF.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Manejador de PDF"; Filename: "{app}\Manejador de PDF.exe"
-Name: "{userdesktop}\Manejador de PDF"; Filename: "{app}\Manejador de PDF.exe"; Tasks: desktopicon
+Name: "{userprograms}\Manejador de PDF"; Filename: "{app}\Manejador de PDF.exe"; IconFilename: "{app}\Manejador de PDF.ico"; AppUserModelID: "JLPalmes.ManejadorPDF"
+Name: "{userdesktop}\Manejador de PDF"; Filename: "{app}\Manejador de PDF.exe"; IconFilename: "{app}\Manejador de PDF.ico"; AppUserModelID: "JLPalmes.ManejadorPDF"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear un acceso directo en el Escritorio"
