@@ -1,5 +1,6 @@
 import os
 import sys
+from bisect import bisect_left
 from collections import deque
 from dataclasses import dataclass, replace
 from io import BytesIO
@@ -8,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from pypdf import PdfReader, PdfWriter
 from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDrag, QIcon, QKeySequence, QPixmap, QTransform
+from PySide6.QtGui import QColor, QDrag, QIcon, QKeySequence, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QInputDialog, QLabel,
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import (
     QToolBar, QVBoxLayout, QWidget,
 )
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 AUTHOR = "Juan Luis Palmés Martín"
 THUMBNAIL = QSize(150, 182)
 
@@ -87,6 +88,15 @@ def export_pdf(pages, destination):
 
 class PageGrid(QListWidget):
     move_requested = Signal(int)
+    arrow_requested = Signal(int)
+    separator_changed = Signal()
+
+    arrows = {
+        Qt.Key.Key_Left: -1,
+        Qt.Key.Key_Right: 1,
+        Qt.Key.Key_Up: -2,
+        Qt.Key.Key_Down: 2,
+    }
 
     def __init__(self):
         super().__init__()
@@ -101,7 +111,78 @@ class PageGrid(QListWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDropIndicatorShown(False)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setAccessibleName("Páginas del documento")
+        self.separator = None
+        self.drag_separator = None
+
+    def item_rect(self, index):
+        return self.visualItemRect(self.item(index))
+
+    def columns(self):
+        if not self.count():
+            return 1
+        return bisect_left(range(1, self.count()), self.item_rect(0).top() + 1,
+                           key=lambda index: self.item_rect(index).top()) + 1
+
+    def gap_at(self, point):
+        columns = self.columns()
+        rows = (self.count() + columns - 1) // columns
+        row = bisect_left(range(rows), point.y(),
+                          key=lambda index: self.item_rect(index * columns).top()
+                          + self.gridSize().height() - 1)
+        if row == rows:
+            return self.count(), True
+        first = row * columns
+        end = min(first + columns, self.count())
+        offset = bisect_left(range(first, end), point.x(),
+                             key=lambda index: self.item_rect(index).center().x())
+        return first + offset, first + offset == end
+
+    def set_separator(self, separator):
+        self.separator = separator
+        self.viewport().update()
+        self.separator_changed.emit()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        separator = self.drag_separator if self.drag_separator is not None else self.separator
+        if separator is None or not self.count():
+            return
+        index, after = separator
+        rect = self.item_rect(index - 1 if after else index)
+        offset = self.gridSize().width() // 2
+        x = rect.center().x() + (offset if after else -offset) + 1
+        x = min(max(x, 4), self.viewport().width() - 5)
+        top = rect.top() + 4
+        bottom = rect.top() + self.gridSize().height() - 13
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(QColor("#0078d4"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(x, top, x, bottom)
+        painter.drawLine(x - 4, top, x + 4, top)
+        painter.drawLine(x - 4, bottom, x + 4, bottom)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            point = event.position().toPoint()
+            if self.count() and self.itemAt(point) is None:
+                self.setFocus()
+                self.set_separator(self.gap_at(point))
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in self.arrows and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+            self.arrow_requested.emit(self.arrows[event.key()])
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape and self.separator is not None:
+            self.set_separator(None)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def startDrag(self, supported_actions):
         items = self.selectedItems()
@@ -110,21 +191,34 @@ class PageGrid(QListWidget):
         drag = QDrag(self)
         drag.setMimeData(self.mimeData(items))
         drag.setPixmap(items[0].icon().pixmap(QSize(72, 90)))
-        drag.exec(Qt.DropAction.MoveAction)
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self.drag_separator = None
+            self.viewport().update()
+
+    def dragMoveEvent(self, event):
+        if event.source() is not self:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        super().dragMoveEvent(event)
+        event.acceptProposedAction()
+        self.drag_separator = self.gap_at(event.position().toPoint())
+        self.viewport().update()
+
+    def dragLeaveEvent(self, event):
+        self.drag_separator = None
+        self.viewport().update()
+        super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
         if event.source() is not self:
             event.ignore()
             return
-        point = event.position().toPoint()
-        destination = self.count()
-        for index in range(self.count()):
-            rect = self.visualItemRect(self.item(index))
-            if point.y() < rect.top() or (
-                point.y() <= rect.bottom() and point.x() < rect.center().x()
-            ):
-                destination = index
-                break
+        destination, _ = self.gap_at(event.position().toPoint())
+        self.drag_separator = None
+        self.viewport().update()
         event.acceptProposedAction()
         self.move_requested.emit(destination)
 
@@ -168,6 +262,17 @@ class Window(QMainWindow):
         action(file_menu, "Cerrar ventana", self.close, QKeySequence.StandardKey.Close, False)
         toolbar.addSeparator()
         self.move = action(edit_menu, "Mover a…", self.move_dialog)
+        self.arrow_actions = []
+        for label, direction, tooltip in (
+            ("←", -1, "Mover a la izquierda"),
+            ("→", 1, "Mover a la derecha"),
+            ("↑", -2, "Mover hacia arriba"),
+            ("↓", 2, "Mover hacia abajo"),
+        ):
+            button = toolbar.addAction(label)
+            button.setToolTip(tooltip)
+            button.triggered.connect(lambda checked=False, step=direction: self.move_by_arrow(step))
+            self.arrow_actions.append(button)
         self.left = action(edit_menu, "Girar ↶", lambda: self.rotate(-90))
         self.right = action(edit_menu, "Girar ↷", lambda: self.rotate(90))
         self.left.setToolTip("Girar 90° a la izquierda")
@@ -189,6 +294,8 @@ class Window(QMainWindow):
         self.setCentralWidget(body)
         self.grid.itemSelectionChanged.connect(self.update_actions)
         self.grid.move_requested.connect(self.move_pages)
+        self.grid.arrow_requested.connect(self.move_by_arrow)
+        self.grid.separator_changed.connect(self.update_actions)
         self.grid.itemDoubleClicked.connect(self.show_page)
         self.refresh()
 
@@ -207,6 +314,8 @@ class Window(QMainWindow):
         for action in (self.left, self.right, self.delete):
             action.setEnabled(bool(selected))
         self.move.setEnabled(0 < selected < count)
+        for action in self.arrow_actions:
+            action.setEnabled(0 < selected < count)
         self.insert.setEnabled(self.original is not None)
         self.save.setEnabled(bool(count))
         self.select_all.setEnabled(bool(count))
@@ -216,7 +325,12 @@ class Window(QMainWindow):
         changed = " *" if self.pages != self.saved else ""
         self.setWindowTitle(f"{name}Manejador de PDF{changed}")
         if self.original:
-            self.statusBar().showMessage(f"Páginas: {count}   ·   Seleccionadas: {selected}")
+            separator = self.grid.separator
+            insertion = (f"Inserción: posición {separator[0] + 1}" if separator is not None
+                         else "Haz clic entre miniaturas para marcar dónde insertar")
+            self.statusBar().showMessage(
+                f"Páginas: {count}   ·   Seleccionadas: {selected}   ·   {insertion}"
+            )
         else:
             self.statusBar().clearMessage()
 
@@ -224,8 +338,11 @@ class Window(QMainWindow):
         self.timer.stop()
         self.pending.clear()
         old_icons = {}
+        scroll = self.grid.verticalScrollBar().value()
         self.grid.blockSignals(True)
         try:
+            self.grid.set_separator(None)
+            self.grid.drag_separator = None
             for index in range(self.grid.count()):
                 item = self.grid.item(index)
                 if item.icon().cacheKey() != self.placeholder.cacheKey():
@@ -243,6 +360,8 @@ class Window(QMainWindow):
                 self.grid.setCurrentRow(selected[0])
                 for index in selected:
                     self.grid.item(index).setSelected(True)
+                self.grid.doItemsLayout()
+                self.grid.verticalScrollBar().setValue(scroll)
                 self.grid.scrollToItem(self.grid.item(selected[0]))
         finally:
             self.grid.blockSignals(False)
@@ -324,12 +443,15 @@ class Window(QMainWindow):
         source = self.load_source("Seleccionar PDF para insertar")
         if source is None:
             return
-        selected = self.selected()
-        maximum = len(self.pages) + 1
-        index = self.position(
-            "Insertar PDF", f"Posición de la primera página insertada (1–{maximum})",
-            selected[0] + 1 if selected else maximum, maximum
-        )
+        if self.grid.separator is not None:
+            index = self.grid.separator[0]
+        else:
+            selected = self.selected()
+            maximum = len(self.pages) + 1
+            index = self.position(
+                "Insertar PDF", f"Posición de la primera página insertada (1–{maximum})",
+                selected[0] + 1 if selected else maximum, maximum
+            )
         if index is not None:
             new_pages = source.pages()
             self.edit(self.pages[:index] + new_pages + self.pages[index:],
@@ -377,6 +499,16 @@ class Window(QMainWindow):
     def move_pages(self, destination):
         selected = self.selected()
         self.move_selection(selected, destination - sum(index < destination for index in selected))
+
+    def move_by_arrow(self, direction):
+        selected = self.selected()
+        if not selected or len(selected) == len(self.pages):
+            return
+        step = direction if abs(direction) == 1 else direction // 2 * self.grid.columns()
+        index = min(max(selected[0] + step, 0), len(self.pages) - len(selected))
+        if index != selected[0]:
+            self.move_selection(selected, index)
+            self.grid.setFocus()
 
     def move_selection(self, selected, index):
         selected_indices = set(selected)
@@ -428,6 +560,8 @@ class Window(QMainWindow):
 if __name__ == "__main__":
     application = QApplication(sys.argv)
     application.setApplicationName("Manejador de PDF")
+    application.setApplicationVersion(VERSION)
+    application.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "icon.png")))
     window = Window()
     window.show()
     sys.exit(application.exec())

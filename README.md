@@ -3,8 +3,8 @@
 Aplicación de escritorio de **Juan Luis Palmés Martín** para organizar páginas de PDF en Windows y macOS. El trabajo se realiza en el equipo.
 
 1. Pulsa **Abrir PDF** para desplegar las páginas en miniatura. Haz doble clic en una miniatura para ampliarla.
-2. Selecciona páginas mediante Ctrl en Windows, Cmd en macOS o Mayús para un intervalo. Arrastra la selección para reordenarla o usa **Mover a…** para elegir la posición final.
-3. Usa **Eliminar**, los botones de giro o **Insertar PDF…**. En la inserción, la posición 1 coloca el archivo al principio y la última posición lo añade al final.
+2. Selecciona páginas mediante Ctrl en Windows, Cmd en macOS o Mayús para un intervalo. Arrástralas hasta que el separador azul señale el hueco deseado. Las flechas del teclado y de la barra mueven la selección y la mantienen activa. **Mover a…** permite indicar una posición exacta.
+3. Para insertar otro PDF, haz clic en un hueco entre las miniaturas y pulsa **Insertar PDF…**. El separador azul marca dónde se añadirá. También puedes marcar el inicio o el final. Si no has marcado un hueco, la aplicación te pide la posición.
 4. Pulsa **Guardar PDF…** para crear el documento editado. **Deshacer** y **Rehacer** están disponibles durante la edición.
 
 La exportación conserva el contenido de página, incluido el texto seleccionable. Los marcadores, los formularios interactivos y los enlaces internos pueden perder funcionalidad. La aplicación requiere PDF sin cifrar. La exportación de un PDF firmado invalida su firma digital.

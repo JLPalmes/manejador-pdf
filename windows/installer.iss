@@ -10,6 +10,7 @@ ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\Manejador de PDF.exe
 OutputDir=..\dist
 OutputBaseFilename=Manejador-de-PDF-{#AppVersion}-Windows-x64
+SetupIconFile=..\assets\icon.ico
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes

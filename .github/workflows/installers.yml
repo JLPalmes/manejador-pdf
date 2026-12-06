@@ -32,7 +32,9 @@ jobs:
         run: |
           version="$(python -c 'from app import VERSION; print(VERSION)')"
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          python -m PyInstaller --noconfirm --onedir --windowed --name "Manejador de PDF" --osx-bundle-identifier com.jlpalmes.manejador-pdf app.py
+          icon=assets/icon.icns
+          if [[ "$RUNNER_OS" == Windows ]]; then icon=assets/icon.ico; fi
+          python -m PyInstaller --noconfirm --onedir --windowed --name "Manejador de PDF" --icon "$icon" --add-data "assets/icon.png:assets" --osx-bundle-identifier com.jlpalmes.manejador-pdf app.py
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
