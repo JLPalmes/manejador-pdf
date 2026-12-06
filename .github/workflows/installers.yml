@@ -20,9 +20,6 @@ jobs:
           - runner: macos-15
             platform: macOS-arm64
             extension: dmg
-          - runner: macos-15-intel
-            platform: macOS-x64
-            extension: dmg
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
