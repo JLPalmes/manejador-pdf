@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedLayout, QToolBar, QVBoxLayout, QWidget,
 )
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 AUTHOR = "Juan Luis Palmés Martín"
 THUMBNAIL = QSize(150, 182)
 ICON_PATH = Path(__file__).with_name("assets") / "icon.png"
@@ -322,21 +322,8 @@ class Window(QMainWindow):
         action(file_menu, "Cerrar ventana", self.close, QKeySequence.StandardKey.Close, False)
         toolbar.addSeparator()
         self.move = action(edit_menu, "Mover a…", self.move_dialog, show=False)
-        self.arrow_actions = []
-        for label, direction, tooltip in (
-            ("←", -1, "Mover a la izquierda"),
-            ("→", 1, "Mover a la derecha"),
-            ("↑", -2, "Mover hacia arriba"),
-            ("↓", 2, "Mover hacia abajo"),
-        ):
-            button = toolbar.addAction(label)
-            button.setToolTip(tooltip)
-            button.triggered.connect(lambda checked=False, step=direction: self.move_by_arrow(step))
-            self.arrow_actions.append(button)
-        self.left = action(edit_menu, "Girar ↶", lambda: self.rotate(-90))
-        self.right = action(edit_menu, "Girar ↷", lambda: self.rotate(90))
-        self.left.setToolTip("Girar 90° a la izquierda")
-        self.right.setToolTip("Girar 90° a la derecha")
+        self.rotate_right = action(edit_menu, "Girar 90° a la derecha", lambda: self.rotate(90))
+        self.rotate_right.setIconText("Girar 90°")
         toolbar.addSeparator()
         self.delete = action(edit_menu, "Eliminar", self.delete_selected, QKeySequence("Delete"))
         toolbar.addSeparator()
@@ -435,11 +422,9 @@ class Window(QMainWindow):
     def update_actions(self):
         count = len(self.pages)
         selected = len(self.grid.selectedItems())
-        for action in (self.left, self.right, self.delete):
+        for action in (self.rotate_right, self.delete):
             action.setEnabled(bool(selected))
         self.move.setEnabled(0 < selected < count)
-        for action in self.arrow_actions:
-            action.setEnabled(0 < selected < count)
         self.insert.setEnabled(self.original is not None)
         self.save.setEnabled(bool(count))
         self.select_all.setEnabled(bool(count))
