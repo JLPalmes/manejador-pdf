@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Juan Luis Palmés Martín
+
 import os
 import sys
 from bisect import bisect_left
@@ -17,7 +20,7 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedLayout, QToolBar, QVBoxLayout, QWidget,
 )
 
-VERSION = "0.3.3"
+VERSION = "1.0.0"
 AUTHOR = "Juan Luis Palmés Martín"
 THUMBNAIL = QSize(150, 182)
 ICON_PATH = Path(__file__).with_name("assets") / "icon.png"
@@ -683,7 +686,10 @@ class Window(QMainWindow):
             event.ignore()
 
     def about(self):
-        QMessageBox.about(self, "Acerca de Manejador de PDF", f"Manejador de PDF {VERSION}\n\n{AUTHOR}")
+        QMessageBox.about(
+            self, "Acerca de Manejador de PDF",
+            f"Manejador de PDF {VERSION}\n\n{AUTHOR}\n\nGNU AGPL v3"
+        )
 
 
 if __name__ == "__main__":

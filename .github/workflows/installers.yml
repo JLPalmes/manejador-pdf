@@ -28,13 +28,17 @@ jobs:
           python-version: '3.14'
           cache: pip
       - run: python -m pip install -r requirements.txt PyInstaller==6.22.3
+      - run: python -m unittest discover -s tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: python collect_notices.py build/notices
       - shell: bash
         run: |
           version="$(python -c 'from app import VERSION; print(VERSION)')"
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           icon=assets/icon.icns
           if [[ "$RUNNER_OS" == Windows ]]; then icon=assets/icon.ico; fi
-          python -m PyInstaller --noconfirm --onedir --windowed --name "Manejador de PDF" --icon "$icon" --add-data "assets/icon.png:assets" --osx-bundle-identifier com.jlpalmes.manejador-pdf app.py
+          python -m PyInstaller --noconfirm --onedir --windowed --name "Manejador de PDF" --icon "$icon" --add-data "assets/icon.png:assets" --add-data "build/notices:licencias" --osx-bundle-identifier com.jlpalmes.manejador-pdf app.py
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -48,8 +52,35 @@ jobs:
           ditto 'dist/Manejador de PDF.app' 'build/dmg/Manejador de PDF.app'
           ln -s /Applications build/dmg/Applications
           hdiutil create -volname 'Manejador de PDF' -srcfolder build/dmg -format UDZO "dist/Manejador-de-PDF-${APP_VERSION}-${{ matrix.platform }}.dmg"
+          hdiutil verify "dist/Manejador-de-PDF-${APP_VERSION}-${{ matrix.platform }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: Manejador-de-PDF-${{ matrix.platform }}
           path: dist/Manejador-de-PDF-*.${{ matrix.extension }}
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Manejador-de-PDF-*
+          merge-multiple: true
+          path: release
+      - name: Publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' app.py)"
+          test -f "release/Manejador-de-PDF-${version}-Windows-x64.exe"
+          test -f "release/Manejador-de-PDF-${version}-macOS-arm64.dmg"
+          (cd release && sha256sum *.exe *.dmg > SHA256SUMS.txt)
+          gh release create "v${version}" release/* --target "$GITHUB_SHA" \
+            --title "Manejador de PDF ${version}" \
+            --notes "Versión de producción para Windows x64 y macOS con Apple Silicon. Código bajo GNU AGPL v3. Los archivos SHA-256 permiten comprobar la integridad de las descargas."

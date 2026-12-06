@@ -11,4 +11,13 @@ La exportación conserva el contenido de página, incluido el texto seleccionabl
 
 ## Instaladores
 
-Cada compilación de la pestaña **Actions** empaqueta un instalador Windows x64 `.exe` y un disco `.dmg` para Mac con Apple Silicon. Los instaladores se generan sin certificados de distribución y macOS puede requerir autorización en Gatekeeper.
+Descarga el instalador desde [GitHub Releases](https://github.com/JLPalmes/manejador-pdf/releases).
+
+- **Windows x64:** ejecuta el instalador `.exe`.
+- **Mac con Apple Silicon:** abre el `.dmg` y arrastra la aplicación a **Aplicaciones**.
+
+El instalador de Windows carece de firma Authenticode y la aplicación para macOS carece de notarización de Apple. El sistema puede mostrar un aviso al abrirlos.
+
+## Licencia
+
+Copyright © 2026 Juan Luis Palmés Martín. El código de Manejador de PDF se distribuye bajo [GNU AGPL versión 3](LICENSE). Los [avisos de terceros](THIRD-PARTY-NOTICES.md) identifican las licencias y el código fuente de las dependencias incluidas.
